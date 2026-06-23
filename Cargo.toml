@@ -1,0 +1,7 @@
+[package]
+name = "mnist-burn"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+burn = { version = "~0.21", features = ["std", "tui", "train", "vision", "wgpu", "fusion"], default-features = false }
