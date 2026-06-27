@@ -1,10 +1,13 @@
 use burn::{
     config::Config,
-    data::{dataloader::DataLoaderBuilder, dataset::vision::MnistDataset},
+    data::{
+        dataloader::DataLoaderBuilder,
+        dataset::vision::{MnistDataset, MnistItem},
+    },
     module::Module,
     optim::AdamConfig,
-    record::CompactRecorder,
-    tensor::backend::AutodiffBackend,
+    record::{CompactRecorder, Recorder},
+    tensor::backend::{AutodiffBackend, Backend},
     train::{
         Learner, SupervisedTraining,
         metric::{AccuracyMetric, LossMetric},

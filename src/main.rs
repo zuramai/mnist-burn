@@ -1,5 +1,6 @@
 use burn::{
     backend::{Autodiff, Wgpu},
+    data::dataset::{Dataset, vision::MnistDataset},
     optim::AdamConfig,
 };
 
@@ -15,5 +16,7 @@ fn main() {
     let artifact_dir = "/tmp/guide";
 
     let config = training::TrainingConfig::new(ModelConfig::new(10, 512), AdamConfig::new());
-    training::train::<MyAutodiffBackend>(artifact_dir, config, device);
+    // training::train::<MyAutodiffBackend>(artifact_dir, config, device);
+
+    crate::model::infer::<MyBackend>(&artifact_dir, device, MnistDataset::test().get(42).unwrap())
 }

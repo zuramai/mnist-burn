@@ -1,8 +1,23 @@
 use burn::{
-    Tensor, config::Config, data::{dataloader::batcher::Batcher, dataset::vision::MnistItem}, module::Module, nn::{
-        Dropout, DropoutConfig, Linear, LinearConfig, Relu, conv::{Conv2d, Conv2dConfig}, loss::CrossEntropyLossConfig, pool::{AdaptiveAvgPool2d, AdaptiveAvgPool2dConfig}
-    }, tensor::{ElementConversion, Int, TensorData, backend::{AutodiffBackend, Backend}}, train::{ClassificationOutput, InferenceStep, TrainOutput, TrainStep}
+    Tensor,
+    config::Config,
+    data::{dataloader::batcher::Batcher, dataset::vision::MnistItem},
+    module::Module,
+    nn::{
+        Dropout, DropoutConfig, Linear, LinearConfig, Relu,
+        conv::{Conv2d, Conv2dConfig},
+        loss::CrossEntropyLossConfig,
+        pool::{AdaptiveAvgPool2d, AdaptiveAvgPool2dConfig},
+    },
+    record::{CompactRecorder, Recorder},
+    tensor::{
+        ElementConversion, Int, TensorData,
+        backend::{AutodiffBackend, Backend},
+    },
+    train::{ClassificationOutput, InferenceStep, TrainOutput, TrainStep},
 };
+
+use crate::training::TrainingConfig;
 
 #[derive(Module, Debug)]
 pub struct Model<B: Backend> {
@@ -37,8 +52,8 @@ impl ModelConfig {
     }
 }
 
-impl<B:Backend> Model<B> {
-    pub fn forward(&self, images: Tensor<B,3>) -> Tensor<B,2> {
+impl<B: Backend> Model<B> {
+    pub fn forward(&self, images: Tensor<B, 3>) -> Tensor<B, 2> {
         let [batch_size, height, width] = images.dims();
 
         let x = images.reshape([batch_size, 1, height, width]);
@@ -59,8 +74,8 @@ impl<B:Backend> Model<B> {
 
     pub fn forward_classification(
         &self,
-        images:Tensor<B,3>,
-        targets:Tensor<B,1, Int>
+        images: Tensor<B, 3>,
+        targets: Tensor<B, 1, Int>,
     ) -> ClassificationOutput<B> {
         let output = self.forward(images);
         let loss = CrossEntropyLossConfig::new()
@@ -71,15 +86,14 @@ impl<B:Backend> Model<B> {
     }
 }
 
-
 #[derive(Debug, Clone)]
 pub struct MnistBatch<B: Backend> {
     pub images: Tensor<B, 3>,
-    pub targets: Tensor<B, 1, Int>
+    pub targets: Tensor<B, 1, Int>,
 }
 
 #[derive(Clone, Default)]
-pub struct MnistBatcher{}
+pub struct MnistBatcher {}
 
 impl<B: Backend> Batcher<B, MnistItem, MnistBatch<B>> for MnistBatcher {
     fn batch(&self, items: Vec<MnistItem>, device: &burn::prelude::Device<B>) -> MnistBatch<B> {
@@ -87,25 +101,26 @@ impl<B: Backend> Batcher<B, MnistItem, MnistBatch<B>> for MnistBatcher {
             .iter()
             .map(|item| TensorData::from(item.image).convert::<B::FloatElem>())
             .map(|data| Tensor::<B, 2>::from_data(data, device))
-            .map(|tensor| tensor.reshape([1,28,28]))
-            .map(|tensor| ((tensor/255) -  0.1307)/ 0.3081)
+            .map(|tensor| tensor.reshape([1, 28, 28]))
+            .map(|tensor| ((tensor / 255) - 0.1307) / 0.3081)
             .collect();
         let targets = items
             .iter()
             .map(|item| {
-                Tensor::<B,1,Int>::from_data([(item.label as i64).elem::<B::IntElem>()], device)
-            }).collect();
+                Tensor::<B, 1, Int>::from_data([(item.label as i64).elem::<B::IntElem>()], device)
+            })
+            .collect();
 
         let images = Tensor::cat(images, 0);
         let targets = Tensor::cat(targets, 0);
 
-        MnistBatch {images,targets}
+        MnistBatch { images, targets }
     }
 }
 
 impl<B: AutodiffBackend> TrainStep for Model<B> {
-    type Input  = MnistBatch<B>;
-    type Output  = ClassificationOutput<B>;
+    type Input = MnistBatch<B>;
+    type Output = ClassificationOutput<B>;
     fn step(&self, batch: MnistBatch<B>) -> TrainOutput<ClassificationOutput<B>> {
         let item = self.forward_classification(batch.images, batch.targets);
         TrainOutput::new(self, item.loss.backward(), item)
@@ -113,9 +128,27 @@ impl<B: AutodiffBackend> TrainStep for Model<B> {
 }
 
 impl<B: Backend> InferenceStep for Model<B> {
-    type Input  = MnistBatch<B>;
-    type Output  = ClassificationOutput<B>;
+    type Input = MnistBatch<B>;
+    type Output = ClassificationOutput<B>;
     fn step(&self, batch: MnistBatch<B>) -> ClassificationOutput<B> {
         self.forward_classification(batch.images, batch.targets)
     }
+}
+
+pub fn infer<B: Backend>(artifact_dir: &str, device: B::Device, item: MnistItem) {
+    let config =
+        TrainingConfig::load(format!("{artifact_dir}/config.json")).expect("Config should exists");
+    let record = CompactRecorder::new()
+        .load(format!("{artifact_dir}/model").into(), &device)
+        .expect("Trained model should exists");
+
+    let model = config.model.init::<B>(&device).load_record(record);
+
+    let label = item.label;
+    let batcher = MnistBatcher::default();
+    let batch = batcher.batch(vec![item], &device);
+    let output = model.forward(batch.images);
+    let predicted = output.argmax(1).flatten::<1>(0, 1).into_scalar();
+
+    println!("Predicted: {predicted} Expected: {label}");
 }
